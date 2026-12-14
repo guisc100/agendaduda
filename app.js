@@ -96,8 +96,9 @@ const MODALIDADES = ['Flex', 'Pole dance', 'Flex + Pole', 'Outra'];
 // Cria as aulas dos horários fixos (de 14 dias atrás até 60 dias à frente) e remove
 // as futuras, ainda "agendadas", cujo horário fixo deixou de existir.
 async function ensureLessons() {
-  const today = dateKey(), from0 = addDays(today, -14), to = addDays(today, 60);
+  const today = dateKey(), from0 = addDays(today, -14), to = addDays(addMonths(today.slice(0, 7), 1) + '-01', -1);
   const have = new Set(S.lessons.filter(a => a.slotKey).map(a => a.slotKey));
+  for (const k of Object.keys(S.meta)) if (k.startsWith('skip:')) have.add(k.slice(5));
   for (const p of S.students) {
     const slots = p.slots || [], valid = new Set();
     if (p.active !== false && slots.length) {
@@ -500,7 +501,7 @@ function studentModal(id) {
     <label class="field"><span>Começou em</span><input name="startDate" type="date" value="${esc(p.startDate || dateKey())}"></label>
     <div class="field"><span>Horários fixos da semana</span><div id="slots">${(p.slots || []).map(slotRow).join('')}</div>
       <button type="button" class="btn small" data-action="slot-add" data-dur="${dd}">+ Horário</button>
-      <p class="small muted" style="margin-top:6px">As aulas aparecem sozinhas na agenda (até 60 dias à frente). Sem horário fixo? Lance as aulas avulsas.</p></div>
+      <p class="small muted" style="margin-top:6px">As aulas aparecem sozinhas na agenda até o fim do mês (no mês seguinte, o app gera as novas). Sem horário fixo? Lance as aulas avulsas.</p></div>
     <label class="field"><span>Observações</span><textarea name="notes">${esc(p.notes || '')}</textarea></label>
     <label class="check"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}><span>Aluna ativa (desmarque para arquivar)</span></label>
     ${btnsRow(id, 'del-stu')}</form>`, true);
@@ -517,7 +518,7 @@ function lessonModal(id) {
     <label class="field"><span>Situação</span><select name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <label class="field"><span>Anotação</span><textarea name="note" style="min-height:64px">${esc(a.note || '')}</textarea></label>
     ${wa ? `<p style="margin-bottom:4px"><a class="btn small" href="${wa}" target="_blank" rel="noopener">Confirmar por WhatsApp</a></p>` : ''}
-    ${btnsRow(id, a.auto ? '' : 'del-lesson')}</form>`);
+    ${btnsRow(id, 'del-lesson')}</form>`);
 }
 function newLessonModal(date, pid = '', repoFor = '') {
   if (!S.students.some(p => p.active !== false)) { toast('Cadastre uma aluna primeiro.'); return; }
@@ -665,6 +666,7 @@ const ACTIONS = {
   },
   'del-lesson': async (el, id) => {
     if (!confirm('Excluir esta aula?')) return;
+    const a = lesson(id); if (a && a.slotKey) await setMeta('skip:' + a.slotKey, true);
     await removeItem('lessons', id); closeModal(); render(); toast('Aula excluída.');
   },
   'repo-new': (el, id) => { const a = lesson(id); newLessonModal(dateKey(), a.studentId, id); },
