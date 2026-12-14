@@ -175,6 +175,21 @@ function overdueAll() {
   for (let i = -6; i <= 0; i++) out.push(...payRows(addMonths(cur, i)).filter(r => r.status === 'atrasado'));
   return out;
 }
+// Lembretes: alunas cuja mensalidade vence amanhã (ou hoje) e ainda não foi paga
+function reminders() {
+  const today = dateKey(), tom = addDays(today, 1), out = [];
+  for (const s of S.students) {
+    if (s.active === false || !(Number(s.valor) > 0)) continue;
+    for (const d of [today, tom]) {
+      const m = d.slice(0, 7);
+      if (dueDateOf(s, m) !== d) continue;
+      if (s.startDate && m < s.startDate.slice(0, 7)) continue;
+      if (S.payments.some(x => x.id === `${s.id}|${m}`)) continue;
+      out.push({ s, month: m, due: d, amount: Number(s.valor), sent: S.meta[`rem:${s.id}|${m}`], when: d === today ? 'hoje' : 'amanhã' });
+    }
+  }
+  return out.sort(byText(r => r.s.name));
+}
 const chipFor = st => st === 'pago' ? 'ok' : st === 'atrasado' ? 'risk' : 'warn';
 
 // ======================================================================
@@ -335,6 +350,10 @@ function vHoje() {
     <div class="list">${repos.map(a => { const p = stu(a.studentId); return `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="t">${esc(p ? p.name : '?')}</div><div class="s">Desmarcou ${fmtShort(a.date)} às ${a.time}</div></div>
       <button class="btn small" data-action="repo-new" data-id="${a.id}">Agendar</button><button class="btn small ghost" data-action="repo-skip" data-id="${a.id}">Dispensar</button></div>`; }).join('')}</div></div>`;
 
+  const rem = reminders();
+  if (rem.length) out += `<div class="card" style="margin-top:14px"><h2>Lembretes de cobrança <span class="chip warn">${rem.length}</span></h2>
+    <div class="list">${rem.map(r => `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="t">${esc(r.s.name)}</div><div class="s">vence ${r.when} · ${brl(r.amount)}${r.sent ? ' · lembrete enviado' : ''}</div></div>
+      ${r.s.phone ? `<button class="btn small ${r.sent ? 'ghost' : 'primary'}" data-action="rem-send" data-pid="${r.s.id}" data-m="${r.month}">${r.sent ? 'Enviar de novo' : 'Enviar no WhatsApp'}</button>` : `<span class="chip info">sem telefone</span>`}</div>`).join('')}</div></div>`;
   const m = monthKey(), rows = payRows(m), od = overdueAll();
   const receber = rows.filter(r => !r.paid).reduce((s, r) => s + r.amount, 0);
   if (rows.length || od.length) out += `<div class="card" style="margin-top:14px"><h2>Alunas <button class="btn small ghost" data-action="goto-fin" data-id="alunas">Abrir</button></h2>
@@ -674,6 +693,13 @@ const ACTIONS = {
   'fin-tab': (el, id) => { UI.finTab = id; render(); },
   'fin-step': (el, id) => { UI.finMonth = addMonths(UI.finMonth, Number(id)); render(); },
   'open-charge': el => chargeModal(el.dataset.pid, el.dataset.m),
+  'rem-send': (el) => {
+    const s = stu(el.dataset.pid), m = el.dataset.m;
+    const r = reminders().find(x => x.s.id === s.id && x.month === m); if (!r) return;
+    const url = waLink(s, cobrancaMsg(r)); if (!url) { toast('Aluna sem telefone.'); return; }
+    window.open(url, '_blank', 'noopener');
+    return setMeta(`rem:${s.id}|${m}`, dateKey()).then(render);
+  },
   unpay: async el => { await removeItem('payments', `${el.dataset.pid}|${el.dataset.m}`); closeModal(); render(); toast('Pagamento desfeito.'); },
   // cartão
   'card-step': (el, id) => { UI.cardMonth = addMonths(UI.cardMonth, Number(id)); render(); },
